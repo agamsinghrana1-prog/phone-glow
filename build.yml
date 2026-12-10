@@ -1,0 +1,1807 @@
+# Phone Glow: builds the Android app in GitHub's free cloud.
+# Put this file at .github/workflows/build.yml in your repository.
+name: Build Phone Glow app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Write the app files
+        run: |
+          set -e
+          mkdir -p app/src/main/java/com/phoneglow/app app/src/main/assets
+          cat > settings.gradle <<'PG_EOF_9c1d7e'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PhoneGlow"
+          include ':app'
+          PG_EOF_9c1d7e
+          cat > build.gradle <<'PG_EOF_9c1d7e'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          PG_EOF_9c1d7e
+          cat > gradle.properties <<'PG_EOF_9c1d7e'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=false
+          android.nonTransitiveRClass=true
+          PG_EOF_9c1d7e
+          cat > app/build.gradle <<'PG_EOF_9c1d7e'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.phoneglow.app'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.phoneglow.app'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          PG_EOF_9c1d7e
+          cat > app/src/main/AndroidManifest.xml <<'PG_EOF_9c1d7e'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+              <application
+                  android:allowBackup="false"
+                  android:label="Phone Glow"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name=".ReceiverActivity"
+                      android:exported="false"
+                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+                      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+                  <service
+                      android:name=".CaptureService"
+                      android:exported="false"
+                      android:foregroundServiceType="mediaProjection" />
+
+              </application>
+          </manifest>
+          PG_EOF_9c1d7e
+          cat > app/src/main/java/com/phoneglow/app/MainActivity.java <<'PG_EOF_9c1d7e'
+          package com.phoneglow.app;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.media.projection.MediaProjectionConfig;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              private static final int REQ_CAPTURE = 1001;
+              private static final int REQ_NOTIF = 1002;
+
+              private TextView status;
+              private EditText ipField;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(Color.rgb(12, 13, 17));
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setPadding(dp(20), dp(40), dp(20), dp(28));
+                  scroll.addView(col);
+
+                  int grey = Color.rgb(170, 175, 190);
+
+                  col.addView(label("Phone Glow Live", 28, Color.WHITE, true), params(0));
+                  col.addView(label("Install this app on your phone and on your tablet. Connect both to the same Wi-Fi.", 15, grey, false), params(8));
+
+                  col.addView(label("On the TABLET", 18, Color.WHITE, true), params(28));
+                  Button tabletBtn = bigButton("I'm the TABLET: show the glow");
+                  tabletBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          startActivity(new Intent(MainActivity.this, ReceiverActivity.class));
+                      }
+                  });
+                  col.addView(tabletBtn, params(10));
+
+                  col.addView(label("On the PHONE", 18, Color.WHITE, true), params(28));
+                  col.addView(label("Tablet address (optional). Leave it empty and the phone will find the tablet by itself.", 14, grey, false), params(8));
+
+                  ipField = new EditText(this);
+                  ipField.setHint("for example 192.168.1.5");
+                  ipField.setHintTextColor(Color.rgb(110, 115, 130));
+                  ipField.setTextColor(Color.WHITE);
+                  ipField.setTextSize(17);
+                  ipField.setSingleLine(true);
+                  ipField.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+                  SharedPreferences prefs = getSharedPreferences("pg", MODE_PRIVATE);
+                  ipField.setText(prefs.getString("ip", ""));
+                  col.addView(ipField, params(8));
+
+                  Button startBtn = bigButton("I'm the PHONE: start sharing colors");
+                  startBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          startSharing();
+                      }
+                  });
+                  col.addView(startBtn, params(14));
+
+                  Button stopBtn = bigButton("Stop sharing");
+                  stopBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          stopService(new Intent(MainActivity.this, CaptureService.class));
+                          status.setText("Sharing stopped.");
+                      }
+                  });
+                  col.addView(stopBtn, params(10));
+
+                  status = label("", 15, Color.rgb(120, 230, 170), false);
+                  col.addView(status, params(18));
+
+                  col.addView(label("Only small color samples from the edges of your screen are sent, never the picture itself. Apps like Netflix, Prime Video and Hotstar block screen capture, so the glow stays dark for them.", 13, Color.rgb(130, 135, 150), false), params(24));
+
+                  setContentView(scroll);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (CaptureService.running) {
+                      status.setText("Sharing is ON. Open your video app and turn the phone to landscape.");
+                  }
+              }
+
+              private void startSharing() {
+                  if (Build.VERSION.SDK_INT >= 33
+                          && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+                      return;
+                  }
+                  launchCapture();
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == REQ_NOTIF) {
+                      launchCapture();
+                  }
+              }
+
+              private void launchCapture() {
+                  MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+                  Intent intent;
+                  if (Build.VERSION.SDK_INT >= 34) {
+                      intent = mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay());
+                  } else {
+                      intent = mpm.createScreenCaptureIntent();
+                  }
+                  startActivityForResult(intent, REQ_CAPTURE);
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode != REQ_CAPTURE) {
+                      return;
+                  }
+                  if (resultCode == RESULT_OK && data != null) {
+                      String ip = ipField.getText().toString().trim();
+                      getSharedPreferences("pg", MODE_PRIVATE).edit().putString("ip", ip).apply();
+                      Intent service = new Intent(this, CaptureService.class);
+                      service.putExtra("code", resultCode);
+                      service.putExtra("data", data);
+                      service.putExtra("ip", ip);
+                      startForegroundService(service);
+                      status.setText("Sharing is ON. Open your video app and turn the phone to landscape.");
+                  } else {
+                      status.setText("Screen sharing was not allowed. Tap the button again and choose Start now.");
+                  }
+              }
+
+              private int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              private LinearLayout.LayoutParams params(int topDp) {
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  lp.topMargin = dp(topDp);
+                  return lp;
+              }
+
+              private TextView label(String text, int sp, int color, boolean bold) {
+                  TextView t = new TextView(this);
+                  t.setText(text);
+                  t.setTextSize(sp);
+                  t.setTextColor(color);
+                  if (bold) {
+                      t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+                  }
+                  return t;
+              }
+
+              private Button bigButton(String text) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setAllCaps(false);
+                  b.setTextSize(16);
+                  b.setTextColor(Color.rgb(10, 10, 12));
+                  b.setBackgroundColor(Color.rgb(238, 240, 245));
+                  b.setMinHeight(dp(56));
+                  return b;
+              }
+          }
+          PG_EOF_9c1d7e
+          cat > app/src/main/java/com/phoneglow/app/CaptureService.java <<'PG_EOF_9c1d7e'
+          package com.phoneglow.app;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.graphics.PixelFormat;
+          import android.hardware.display.DisplayManager;
+          import android.hardware.display.VirtualDisplay;
+          import android.media.Image;
+          import android.media.ImageReader;
+          import android.media.projection.MediaProjection;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.HandlerThread;
+          import android.os.IBinder;
+          import android.os.SystemClock;
+          import android.util.DisplayMetrics;
+          import android.view.Display;
+
+          import java.net.DatagramPacket;
+          import java.net.DatagramSocket;
+          import java.net.InetAddress;
+          import java.net.InterfaceAddress;
+          import java.net.NetworkInterface;
+          import java.nio.ByteBuffer;
+          import java.util.ArrayList;
+          import java.util.Enumeration;
+          import java.util.List;
+
+          /**
+           * Runs on the PHONE. Watches the screen at a tiny size, works out the colors along the
+           * four edges of the picture (ignoring black movie bars) and sends them over Wi-Fi.
+           */
+          public class CaptureService extends Service {
+              static volatile boolean running = false;
+              static final int PORT = 40404;
+              static final int N = 24;
+              private static final String CHANNEL = "pglive";
+
+              private MediaProjection projection;
+              private MediaProjection.Callback projectionCallback;
+              private VirtualDisplay display;
+              private ImageReader reader;
+              private HandlerThread thread;
+              private Handler handler;
+              private DatagramSocket socket;
+              private DisplayManager displayManager;
+              private DisplayManager.DisplayListener displayListener;
+
+              private String manualIp = "";
+              private List<InetAddress> targets = new ArrayList<InetAddress>();
+              private long lastTargetsAt = 0;
+              private long lastFrameAt = 0;
+              private int capW;
+              private int capH;
+              private int dpi;
+              private boolean landscape = true;
+              private boolean stopping = false;
+
+              private final byte[] packet = new byte[4 + N * 12];
+              private byte[] scratch = new byte[0];
+              private int[] rowBright = new int[0];
+              private int[] colBright = new int[0];
+              private boolean haveRect = false;
+              private float rx0;
+              private float ry0;
+              private float rx1;
+              private float ry1;
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent != null && "STOP".equals(intent.getAction())) {
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+                  if (intent == null || !intent.hasExtra("data")) {
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+
+                  NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                  nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Screen color sharing", NotificationManager.IMPORTANCE_LOW));
+                  Notification notification = buildNotification();
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+                  } else {
+                      startForeground(1, notification);
+                  }
+
+                  int code = intent.getIntExtra("code", 0);
+                  Intent data = (Intent) intent.getParcelableExtra("data");
+                  String ip = intent.getStringExtra("ip");
+                  manualIp = ip == null ? "" : ip;
+
+                  try {
+                      MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                      projection = mpm.getMediaProjection(code, data);
+                      if (projection == null) {
+                          stopSelf();
+                          return START_NOT_STICKY;
+                      }
+                      thread = new HandlerThread("pg-capture");
+                      thread.start();
+                      handler = new Handler(thread.getLooper());
+
+                      projectionCallback = new MediaProjection.Callback() {
+                          @Override
+                          public void onStop() {
+                              if (!stopping) {
+                                  stopSelf();
+                              }
+                          }
+                      };
+                      projection.registerCallback(projectionCallback, handler);
+
+                      socket = new DatagramSocket();
+                      socket.setBroadcast(true);
+
+                      packet[0] = 80;
+                      packet[1] = 1;
+                      packet[2] = 1;
+                      packet[3] = (byte) N;
+
+                      startCapture();
+                      running = true;
+                      handler.postDelayed(beat, 400);
+                  } catch (Exception e) {
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+                  return START_NOT_STICKY;
+              }
+
+              private Notification buildNotification() {
+                  Intent open = new Intent(this, MainActivity.class);
+                  PendingIntent openPi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                  Intent stop = new Intent(this, CaptureService.class);
+                  stop.setAction("STOP");
+                  PendingIntent stopPi = PendingIntent.getService(this, 1, stop, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                  Notification.Builder b = new Notification.Builder(this, CHANNEL);
+                  b.setContentTitle("Phone Glow is sharing screen colors");
+                  b.setContentText("Only colors from the screen edges are sent. Tap to open.");
+                  b.setSmallIcon(android.R.drawable.ic_menu_view);
+                  b.setContentIntent(openPi);
+                  b.setOngoing(true);
+                  b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPi);
+                  return b.build();
+              }
+
+              private final Runnable beat = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (stopping || handler == null) {
+                          return;
+                      }
+                      sendPacket();
+                      handler.postDelayed(this, 400);
+                  }
+              };
+
+              private void measure() {
+                  DisplayMetrics m = new DisplayMetrics();
+                  DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+                  Display d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+                  d.getRealMetrics(m);
+                  int w = m.widthPixels;
+                  int h = m.heightPixels;
+                  dpi = m.densityDpi;
+                  int longSide = 200;
+                  if (w >= h) {
+                      capW = longSide;
+                      capH = Math.max(4, Math.round(longSide * (float) h / (float) w));
+                  } else {
+                      capH = longSide;
+                      capW = Math.max(4, Math.round(longSide * (float) w / (float) h));
+                  }
+                  landscape = w >= h;
+                  packet[2] = (byte) (landscape ? 1 : 0);
+              }
+
+              private void startCapture() {
+                  measure();
+                  reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
+                  reader.setOnImageAvailableListener(frameListener, handler);
+                  display = projection.createVirtualDisplay("PhoneGlow", capW, capH, dpi,
+                          DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
+
+                  displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+                  displayListener = new DisplayManager.DisplayListener() {
+                      @Override
+                      public void onDisplayAdded(int displayId) {
+                      }
+
+                      @Override
+                      public void onDisplayRemoved(int displayId) {
+                      }
+
+                      @Override
+                      public void onDisplayChanged(int displayId) {
+                          if (displayId == Display.DEFAULT_DISPLAY) {
+                              onRotated();
+                          }
+                      }
+                  };
+                  displayManager.registerDisplayListener(displayListener, handler);
+              }
+
+              private void onRotated() {
+                  if (stopping || display == null) {
+                      return;
+                  }
+                  int oldW = capW;
+                  int oldH = capH;
+                  measure();
+                  if (oldW == capW && oldH == capH) {
+                      return;
+                  }
+                  ImageReader old = reader;
+                  reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2);
+                  reader.setOnImageAvailableListener(frameListener, handler);
+                  display.resize(capW, capH, dpi);
+                  display.setSurface(reader.getSurface());
+                  if (old != null) {
+                      old.close();
+                  }
+                  haveRect = false;
+              }
+
+              private final ImageReader.OnImageAvailableListener frameListener = new ImageReader.OnImageAvailableListener() {
+                  @Override
+                  public void onImageAvailable(ImageReader r) {
+                      Image image = null;
+                      try {
+                          image = r.acquireLatestImage();
+                          if (image == null) {
+                              return;
+                          }
+                          long now = SystemClock.elapsedRealtime();
+                          if (now - lastFrameAt < 60) {
+                              return;
+                          }
+                          lastFrameAt = now;
+                          process(image);
+                          sendPacket();
+                      } catch (Exception e) {
+                          // skip this frame
+                      } finally {
+                          if (image != null) {
+                              image.close();
+                          }
+                      }
+                  }
+              };
+
+              private static int clamp(int v, int lo, int hi) {
+                  return Math.max(lo, Math.min(hi, v));
+              }
+
+              private void process(Image image) {
+                  Image.Plane plane = image.getPlanes()[0];
+                  ByteBuffer buf = plane.getBuffer();
+                  int rs = plane.getRowStride();
+                  int ps = plane.getPixelStride();
+                  int w = image.getWidth();
+                  int h = image.getHeight();
+                  int limit = buf.remaining();
+                  if (scratch.length < limit) {
+                      scratch = new byte[limit];
+                  }
+                  buf.get(scratch, 0, limit);
+                  byte[] d = scratch;
+
+                  if (rowBright.length != h) {
+                      rowBright = new int[h];
+                  }
+                  if (colBright.length != w) {
+                      colBright = new int[w];
+                  }
+                  java.util.Arrays.fill(rowBright, 0);
+                  java.util.Arrays.fill(colBright, 0);
+                  int total = 0;
+                  for (int y = 0; y < h; y++) {
+                      int base = y * rs;
+                      for (int x = 0; x < w; x++) {
+                          int i = base + x * ps;
+                          if (i + 2 >= limit) {
+                              continue;
+                          }
+                          int r = d[i] & 255;
+                          int g = d[i + 1] & 255;
+                          int b = d[i + 2] & 255;
+                          if (r > 24 || g > 24 || b > 24) {
+                              rowBright[y]++;
+                              colBright[x]++;
+                              total++;
+                          }
+                      }
+                  }
+
+                  // Find the real picture inside black movie bars. Skip dark frames so a fade to black does not move it.
+                  if (total > (w * h) / 50) {
+                      int rowLimit = Math.max(1, w / 50);
+                      int colLimit = Math.max(1, h / 50);
+                      int top = 0;
+                      while (top < h / 2 && rowBright[top] <= rowLimit) {
+                          top++;
+                      }
+                      int bottom = h - 1;
+                      while (bottom > h / 2 && rowBright[bottom] <= rowLimit) {
+                          bottom--;
+                      }
+                      int left = 0;
+                      while (left < w / 2 && colBright[left] <= colLimit) {
+                          left++;
+                      }
+                      int right = w - 1;
+                      while (right > w / 2 && colBright[right] <= colLimit) {
+                          right--;
+                      }
+                      int x0 = left;
+                      int x1 = right + 1;
+                      int y0 = top;
+                      int y1 = bottom + 1;
+                      if ((y1 - y0) < h * 0.3f || (x1 - x0) < w * 0.3f) {
+                          x0 = 0;
+                          y0 = 0;
+                          x1 = w;
+                          y1 = h;
+                      }
+                      if (!haveRect) {
+                          rx0 = x0;
+                          ry0 = y0;
+                          rx1 = x1;
+                          ry1 = y1;
+                          haveRect = true;
+                      } else {
+                          float k = 0.2f;
+                          rx0 += (x0 - rx0) * k;
+                          ry0 += (y0 - ry0) * k;
+                          rx1 += (x1 - rx1) * k;
+                          ry1 += (y1 - ry1) * k;
+                      }
+                  } else if (!haveRect) {
+                      rx0 = 0;
+                      ry0 = 0;
+                      rx1 = w;
+                      ry1 = h;
+                  }
+
+                  int ax0 = clamp(Math.round(rx0), 0, w - 4);
+                  int ay0 = clamp(Math.round(ry0), 0, h - 4);
+                  int ax1 = clamp(Math.round(rx1), ax0 + 4, w);
+                  int ay1 = clamp(Math.round(ry1), ay0 + 4, h);
+                  int rw = ax1 - ax0;
+                  int rh = ay1 - ay0;
+                  int band = Math.max(3, Math.round(0.2f * Math.min(rw, rh)));
+
+                  int o = 4;
+                  for (int i = 0; i < N; i++) {
+                      int xa = ax0 + i * rw / N;
+                      int xb = Math.max(xa + 1, ax0 + (i + 1) * rw / N);
+                      average(d, rs, ps, limit, xa, ay0, xb, ay0 + band, o);
+                      o += 3;
+                  }
+                  for (int i = 0; i < N; i++) {
+                      int ya = ay0 + i * rh / N;
+                      int yb = Math.max(ya + 1, ay0 + (i + 1) * rh / N);
+                      average(d, rs, ps, limit, ax1 - band, ya, ax1, yb, o);
+                      o += 3;
+                  }
+                  for (int i = 0; i < N; i++) {
+                      int xa = ax0 + i * rw / N;
+                      int xb = Math.max(xa + 1, ax0 + (i + 1) * rw / N);
+                      average(d, rs, ps, limit, xa, ay1 - band, xb, ay1, o);
+                      o += 3;
+                  }
+                  for (int i = 0; i < N; i++) {
+                      int ya = ay0 + i * rh / N;
+                      int yb = Math.max(ya + 1, ay0 + (i + 1) * rh / N);
+                      average(d, rs, ps, limit, ax0, ya, ax0 + band, yb, o);
+                      o += 3;
+                  }
+              }
+
+              private void average(byte[] d, int rs, int ps, int limit, int xa, int ya, int xb, int yb, int out) {
+                  long sr = 0;
+                  long sg = 0;
+                  long sb = 0;
+                  int n = 0;
+                  for (int y = ya; y < yb; y++) {
+                      int base = y * rs;
+                      for (int x = xa; x < xb; x++) {
+                          int i = base + x * ps;
+                          if (i + 2 >= limit) {
+                              continue;
+                          }
+                          sr += d[i] & 255;
+                          sg += d[i + 1] & 255;
+                          sb += d[i + 2] & 255;
+                          n++;
+                      }
+                  }
+                  if (n == 0) {
+                      packet[out] = 0;
+                      packet[out + 1] = 0;
+                      packet[out + 2] = 0;
+                  } else {
+                      packet[out] = (byte) (sr / n);
+                      packet[out + 1] = (byte) (sg / n);
+                      packet[out + 2] = (byte) (sb / n);
+                  }
+              }
+
+              private List<InetAddress> findTargets() {
+                  List<InetAddress> out = new ArrayList<InetAddress>();
+                  try {
+                      Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                      while (en != null && en.hasMoreElements()) {
+                          NetworkInterface ni = en.nextElement();
+                          if (!ni.isUp() || ni.isLoopback()) {
+                              continue;
+                          }
+                          for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                              InetAddress b = ia.getBroadcast();
+                              if (b != null) {
+                                  out.add(b);
+                              }
+                          }
+                      }
+                  } catch (Exception e) {
+                      // keep what we have
+                  }
+                  if (manualIp.length() > 0) {
+                      try {
+                          out.add(InetAddress.getByName(manualIp));
+                      } catch (Exception e) {
+                          // bad address typed, ignore it
+                      }
+                  }
+                  return out;
+              }
+
+              private void sendPacket() {
+                  if (socket == null) {
+                      return;
+                  }
+                  long now = SystemClock.elapsedRealtime();
+                  long age = now - lastTargetsAt;
+                  if (age > 5000 || (targets.isEmpty() && age > 1000)) {
+                      targets = findTargets();
+                      lastTargetsAt = now;
+                  }
+                  for (InetAddress a : targets) {
+                      try {
+                          socket.send(new DatagramPacket(packet, packet.length, a, PORT));
+                      } catch (Exception e) {
+                          // try the next address
+                      }
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  stopping = true;
+                  running = false;
+                  try {
+                      if (handler != null) {
+                          handler.removeCallbacksAndMessages(null);
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  try {
+                      if (displayManager != null && displayListener != null) {
+                          displayManager.unregisterDisplayListener(displayListener);
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  try {
+                      if (display != null) {
+                          display.release();
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  try {
+                      if (reader != null) {
+                          reader.close();
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  try {
+                      if (projection != null) {
+                          if (projectionCallback != null) {
+                              projection.unregisterCallback(projectionCallback);
+                          }
+                          projection.stop();
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  try {
+                      if (socket != null) {
+                          socket.close();
+                      }
+                  } catch (Exception e) {
+                      // ignore
+                  }
+                  if (thread != null) {
+                      thread.quitSafely();
+                  }
+                  super.onDestroy();
+              }
+          }
+          PG_EOF_9c1d7e
+          cat > app/src/main/java/com/phoneglow/app/ReceiverActivity.java <<'PG_EOF_9c1d7e'
+          package com.phoneglow.app;
+
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.pm.ActivityInfo;
+          import android.graphics.Color;
+          import android.net.wifi.WifiManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.SystemClock;
+          import android.util.Base64;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+
+          import java.net.DatagramPacket;
+          import java.net.DatagramSocket;
+          import java.net.Inet4Address;
+          import java.net.InetAddress;
+          import java.net.InetSocketAddress;
+          import java.net.NetworkInterface;
+          import java.net.SocketTimeoutException;
+          import java.util.Enumeration;
+
+          /**
+           * Runs on the TABLET. Shows the glow page full screen and feeds it the colors the phone sends.
+           */
+          public class ReceiverActivity extends Activity {
+              private WebView web;
+              private Receiver receiver;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+
+                  receiver = new Receiver(this);
+                  receiver.start();
+
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.BLACK);
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  web.addJavascriptInterface(new Bridge(receiver), "PG");
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+                  hideSystemBars();
+              }
+
+              private void hideSystemBars() {
+                  getWindow().getDecorView().setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                  | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                  | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                  | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                  | View.SYSTEM_UI_FLAG_FULLSCREEN
+                                  | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      hideSystemBars();
+                  }
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (web != null) {
+                      web.onResume();
+                  }
+              }
+
+              @Override
+              protected void onPause() {
+                  if (web != null) {
+                      web.onPause();
+                  }
+                  super.onPause();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (receiver != null) {
+                      receiver.stop();
+                  }
+                  if (web != null) {
+                      web.destroy();
+                  }
+                  super.onDestroy();
+              }
+
+              /** What the web page can ask for. */
+              public static class Bridge {
+                  private final Receiver receiver;
+
+                  Bridge(Receiver receiver) {
+                      this.receiver = receiver;
+                  }
+
+                  @JavascriptInterface
+                  public String latest() {
+                      return receiver.latest;
+                  }
+
+                  @JavascriptInterface
+                  public int age() {
+                      long at = receiver.lastAt;
+                      if (at == 0) {
+                          return -1;
+                      }
+                      return (int) (SystemClock.elapsedRealtime() - at);
+                  }
+
+                  @JavascriptInterface
+                  public String ips() {
+                      StringBuilder sb = new StringBuilder();
+                      try {
+                          Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                          while (en != null && en.hasMoreElements()) {
+                              NetworkInterface ni = en.nextElement();
+                              if (!ni.isUp() || ni.isLoopback()) {
+                                  continue;
+                              }
+                              Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                              while (addrs.hasMoreElements()) {
+                                  InetAddress a = addrs.nextElement();
+                                  if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                                      if (sb.length() > 0) {
+                                          sb.append(", ");
+                                      }
+                                      sb.append(a.getHostAddress());
+                                  }
+                              }
+                          }
+                      } catch (Exception e) {
+                          // show nothing
+                      }
+                      return sb.toString();
+                  }
+              }
+
+              /** Listens for the phone's color packets. */
+              static class Receiver implements Runnable {
+                  volatile String latest = "";
+                  volatile long lastAt = 0;
+                  private volatile boolean running = true;
+                  private final Context context;
+                  private Thread thread;
+                  private DatagramSocket socket;
+                  private WifiManager.MulticastLock lock;
+
+                  Receiver(Context context) {
+                      this.context = context.getApplicationContext();
+                  }
+
+                  void start() {
+                      try {
+                          WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+                          lock = wm.createMulticastLock("phoneglow");
+                          lock.setReferenceCounted(false);
+                          lock.acquire();
+                      } catch (Exception e) {
+                          // not essential
+                      }
+                      thread = new Thread(this, "pg-udp");
+                      thread.start();
+                  }
+
+                  void stop() {
+                      running = false;
+                      try {
+                          if (socket != null) {
+                              socket.close();
+                          }
+                      } catch (Exception e) {
+                          // ignore
+                      }
+                      try {
+                          if (lock != null && lock.isHeld()) {
+                              lock.release();
+                          }
+                      } catch (Exception e) {
+                          // ignore
+                      }
+                  }
+
+                  @Override
+                  public void run() {
+                      byte[] buf = new byte[2048];
+                      while (running) {
+                          try {
+                              if (socket == null || socket.isClosed()) {
+                                  socket = new DatagramSocket(null);
+                                  socket.setReuseAddress(true);
+                                  socket.bind(new InetSocketAddress(CaptureService.PORT));
+                                  socket.setBroadcast(true);
+                                  socket.setSoTimeout(1000);
+                              }
+                              DatagramPacket p = new DatagramPacket(buf, buf.length);
+                              socket.receive(p);
+                              int n = p.getLength();
+                              if (n >= 4 && (buf[0] & 255) == 80 && buf[1] == 1) {
+                                  latest = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP);
+                                  lastAt = SystemClock.elapsedRealtime();
+                              }
+                          } catch (SocketTimeoutException e) {
+                              // nothing arrived, loop again
+                          } catch (Exception e) {
+                              try {
+                                  if (socket != null) {
+                                      socket.close();
+                                  }
+                              } catch (Exception ignore) {
+                                  // ignore
+                              }
+                              socket = null;
+                              if (!running) {
+                                  break;
+                              }
+                              try {
+                                  Thread.sleep(500);
+                              } catch (InterruptedException ie) {
+                                  break;
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          PG_EOF_9c1d7e
+          cat > app/src/main/assets/index.html <<'PG_EOF_9c1d7e'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <title>Phone Glow</title>
+          <meta name="claude:search" content="A full-screen ambient light for a tablet, like TV bias lighting or Philips Ambilight. Rest a phone on the tablet and a soft colored glow spreads around its edges, sized to the Motorola Edge 60 Fusion. Pick a solid color, a flowing palette, a breathing pulse or random movie-scene colors, then set a sleep timer. Black screen with a small control panel that opens on tap.">
+          <style>
+          /* Plan: a lit-room tool, so one dark world. The glow is the only color; the panel stays neutral and borrows its accent from the current light. */
+          :root{
+            --bg:#000;
+            --panel:#14151a;
+            --panel2:#1d1f26;
+            --ink:#eef0f5;
+            --muted:#9097a6;
+            --line:#2c2f39;
+            --accent:#ffffff;
+            --font:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+            color-scheme:dark;
+          }
+          *{box-sizing:border-box}
+          [hidden]{display:none!important}
+          html,body{height:100%;margin:0}
+          body{background:var(--bg);color:var(--ink);font:400 15px/1.4 var(--font);overflow:hidden;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+          @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+          button,input,summary{font-family:var(--font)}
+          button:focus-visible,input:focus-visible,summary:focus-visible,.sw:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+          </style>
+          </head>
+          <body>
+
+          <canvas id="gl" aria-label="Ambient light"></canvas>
+
+          <div id="label" class="label" hidden><b id="labName">Motorola Edge 60 Fusion</b><span id="labDim"></span></div>
+          <div id="toast" class="toast" role="status" aria-live="polite"></div>
+          <div id="pill" class="pill" hidden></div>
+          <div id="nogl" class="nogl" hidden>This browser cannot draw the light because WebGL is off. Open the page in Chrome.</div>
+
+          <style>
+          #gl{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000;touch-action:none}
+          .label{position:fixed;transform:translate(-50%,-50%);pointer-events:none;text-align:center;color:rgba(255,255,255,.9);text-shadow:0 1px 10px #000,0 0 3px #000;font-size:14px;line-height:1.45}
+          .label b{display:block;font-size:17px;font-weight:600}
+          .toast{position:fixed;left:50%;top:16px;transform:translate(-50%,-8px);max-width:min(520px,calc(100% - 32px));padding:11px 16px;border-radius:12px;background:rgba(24,25,31,.96);border:1px solid var(--line);color:var(--ink);font-size:14px;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:20}
+          .toast.on{opacity:1;transform:translate(-50%,0)}
+          .pill{position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:min(560px,calc(100% - 32px));padding:11px 18px;border-radius:999px;background:rgba(24,25,31,.92);border:1px solid var(--line);color:var(--ink);font-size:14px;text-align:center;pointer-events:none;z-index:15}
+          .nogl{position:fixed;inset:0;display:grid;place-items:center;padding:32px;text-align:center;font-size:18px;background:#000;z-index:30}
+          </style>
+
+          <section id="panel" class="panel" aria-label="Light controls">
+            <style>
+            .panel{position:fixed;left:12px;top:12px;width:min(410px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 24px 70px rgba(0,0,0,.7);touch-action:pan-y;z-index:10}
+            .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+            h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.01em}
+            .primary{appearance:none;min-height:44px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#0a0a0c;font-weight:650;font-size:15px;cursor:pointer}
+            .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--panel2);border-radius:14px;margin-bottom:6px}
+            .tabs button{appearance:none;min-height:40px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-weight:550;font-size:14px;cursor:pointer}
+            .tabs button[aria-selected="true"]{background:#2b2e39;color:var(--ink)}
+            .group{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+            .chip{appearance:none;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-weight:550;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;gap:9px}
+            .chip[aria-pressed="true"]{background:var(--ink);color:#0a0a0c;border-color:var(--ink)}
+            .chip i{display:block;width:34px;height:10px;border-radius:5px}
+            .note{margin:10px 0 0;color:var(--muted);font-size:13.5px}
+            .swatches{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+            .sw{position:relative;appearance:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--c,#fff);cursor:pointer;padding:0;display:block}
+            .sw[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:3px}
+            .sw.custom{background:conic-gradient(#ff3b30,#ffd60a,#30d158,#0a84ff,#bf5af2,#ff3b30);overflow:hidden}
+            .sw.custom input{position:absolute;inset:-8px;width:calc(100% + 16px);height:calc(100% + 16px);opacity:0;cursor:pointer}
+            .field{display:flex;flex-direction:column;gap:4px;margin-top:16px}
+            .field>label,.lab{display:flex;justify-content:space-between;gap:12px;font-weight:550}
+            .field output{color:var(--muted);font-variant-numeric:tabular-nums;font-weight:450}
+            input[type=range]{width:100%;height:34px;margin:0;accent-color:var(--accent);background:transparent}
+            input[type=number]{width:100%;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:16px;font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
+            .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+            .check{display:flex;align-items:center;gap:12px;min-height:44px;margin-top:12px;font-weight:550;cursor:pointer}
+            .check input{width:22px;height:22px;accent-color:var(--accent);margin:0}
+            details{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);padding:0 14px}
+            summary{min-height:44px;display:flex;align-items:center;font-weight:550;cursor:pointer}
+            details[open]{padding-bottom:14px}
+            hr{border:0;border-top:1px solid var(--line);margin:18px 0 0}
+            </style>
+
+            <div class="top">
+              <h1>Phone Glow</h1>
+              <button id="done" class="primary" type="button">Done</button>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Sections">
+              <button id="t-light" role="tab" aria-controls="p-light" aria-selected="true" type="button">Light</button>
+              <button id="t-fit" role="tab" aria-controls="p-fit" aria-selected="false" type="button">Phone fit</button>
+              <button id="t-more" role="tab" aria-controls="p-more" aria-selected="false" type="button">More</button>
+            </div>
+
+            <div id="p-light" role="tabpanel" aria-labelledby="t-light">
+              <div id="modes" class="group" role="group" aria-label="Light mode">
+                <button class="chip" data-mode="live" id="liveChip" type="button" hidden>Live</button>
+                <button class="chip" data-mode="solid" type="button">Solid</button>
+                <button class="chip" data-mode="flow" type="button">Flow</button>
+                <button class="chip" data-mode="breathe" type="button">Breathe</button>
+                <button class="chip" data-mode="scenes" type="button">Scenes</button>
+                <button class="chip" data-mode="sound" id="soundChip" type="button">Sound</button>
+              </div>
+              <p id="modeNote" class="note"></p>
+              <p id="liveInfo" class="note" hidden></p>
+              <div id="rowColor" class="swatches" role="group" aria-label="Color"></div>
+              <div id="rowPal" class="group" role="group" aria-label="Palette"></div>
+              <div class="field"><label for="bright">Brightness <output id="o-bright"></output></label><input id="bright" type="range" min="5" max="100" step="1"></div>
+              <div class="field"><label for="glow">Glow size <output id="o-glow"></output></label><input id="glow" type="range" min="20" max="140" step="1"></div>
+              <div class="field" id="rowSpeed"><label for="speed">Speed <output id="o-speed"></output></label><input id="speed" type="range" min="0" max="100" step="1"></div>
+            </div>
+
+            <div id="p-fit" role="tabpanel" aria-labelledby="t-fit" hidden>
+              <p class="note">Rest your phone on the tablet. Drag the white outline, or use the sliders, until it sits exactly under the phone.</p>
+              <div class="field"><label for="diag">Tablet screen size, in inches</label><input id="diag" type="number" inputmode="decimal" min="4" max="24" step="0.1"></div>
+              <div id="orient" class="group" role="group" aria-label="Phone orientation">
+                <button class="chip" data-o="land" type="button">Landscape</button>
+                <button class="chip" data-o="port" type="button">Portrait</button>
+              </div>
+              <div class="field"><label for="fit">Size fine-tune <output id="o-fit"></output></label><input id="fit" type="range" min="85" max="120" step="1"></div>
+              <div class="field"><label for="offX">Left / right <output id="o-offX"></output></label><input id="offX" type="range" min="-100" max="100" step="1"></div>
+              <div class="field"><label for="lift">Up / down <output id="o-lift"></output></label><input id="lift" type="range" min="-60" max="140" step="1"></div>
+              <label class="check"><input id="guide" type="checkbox"> Show outline while this panel is open</label>
+              <details>
+                <summary>Phone size</summary>
+                <div class="two">
+                  <div class="field"><label for="pw">Length, mm</label><input id="pw" type="number" inputmode="decimal" min="50" max="260" step="0.1"></div>
+                  <div class="field"><label for="ph">Width, mm</label><input id="ph" type="number" inputmode="decimal" min="30" max="140" step="0.1"></div>
+                </div>
+                <div class="group"><button id="presetFusion" class="chip" type="button">Use Edge 60 Fusion</button></div>
+              </details>
+              <div class="group"><button id="resetPos" class="chip" type="button">Reset position</button></div>
+            </div>
+
+            <div id="p-more" role="tabpanel" aria-labelledby="t-more" hidden>
+              <div class="field"><span class="lab">Sleep timer</span></div>
+              <div id="sleep" class="group" role="group" aria-label="Sleep timer">
+                <button class="chip" data-min="0" type="button">Off</button>
+                <button class="chip" data-min="30" type="button">30 min</button>
+                <button class="chip" data-min="60" type="button">1 hour</button>
+                <button class="chip" data-min="120" type="button">2 hours</button>
+              </div>
+              <p id="sleepNote" class="note">The light fades out slowly when the timer ends.</p>
+              <hr>
+              <div class="group">
+                <button id="fs" class="chip" type="button">Full screen</button>
+                <button id="reset" class="chip" type="button">Reset everything</button>
+              </div>
+              <p id="awake" class="note"></p>
+              <p class="note">The light cannot see your phone's screen, so the colors move on their own. For a calm room, keep the tablet's own brightness low and turn on Do Not Disturb so alerts do not flash.</p>
+            </div>
+          </section>
+
+          <script>
+          (function(){
+          'use strict';
+          var $ = function(id){ return document.getElementById(id); };
+          var clamp = function(v,a,b){ return Math.min(b,Math.max(a,v)); };
+          var TAU = Math.PI*2;
+          var FRAMED = true; try{ FRAMED = window.self !== window.top; }catch(e){ FRAMED = true; }
+
+          /* ---------- settings ---------- */
+          var HAS_PG = (typeof window.PG !== 'undefined' && window.PG !== null);
+          var KEY = HAS_PG ? 'phone-glow-app-v1' : 'phone-glow-v1';
+          var DEF = {mode:(HAS_PG ? 'live' : 'flow'),pal:0,color:'#ffffff',bright:0.75,glow:60,speed:0.5,fit:1,offX:0,lift:-10,orient:'land',diag:10.1,pw:161.2,ph:73.1,guide:true};
+          var S = Object.assign({}, DEF), firstRun = true;
+          try{
+            var raw = localStorage.getItem(KEY);
+            if(raw){ var o = JSON.parse(raw); if(o && typeof o === 'object'){ S = Object.assign({}, DEF, o); firstRun = false; } }
+          }catch(e){}
+          function sanitize(){
+            var n = function(v,d,a,b){ v = parseFloat(v); return isFinite(v) ? clamp(v,a,b) : d; };
+            S.pal = Math.round(n(S.pal,0,0,6)); S.bright = n(S.bright,DEF.bright,0.05,1); S.glow = n(S.glow,DEF.glow,20,140);
+            S.speed = n(S.speed,DEF.speed,0,1); S.fit = n(S.fit,1,0.85,1.2); S.offX = n(S.offX,0,-100,100); S.lift = n(S.lift,DEF.lift,-60,140);
+            S.diag = n(S.diag,DEF.diag,4,24); S.pw = n(S.pw,DEF.pw,50,260); S.ph = n(S.ph,DEF.ph,30,140);
+            if(S.orient !== 'port') S.orient = 'land';
+            if(!/^#[0-9a-fA-F]{6}$/.test(S.color)) S.color = DEF.color;
+            if(['live','solid','flow','breathe','scenes','sound'].indexOf(S.mode) < 0) S.mode = DEF.mode;
+            if(S.mode === 'live' && !HAS_PG) S.mode = 'flow';
+            S.guide = !!S.guide;
+          }
+          sanitize();
+          var wantSoundOnLoad = (S.mode === 'sound');
+          if(FRAMED && S.mode === 'sound') S.mode = 'flow';
+          if(S.mode === 'sound' && !FRAMED) S.mode = 'flow'; // switched back on once the microphone is granted
+          function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+
+          /* ---------- palettes ---------- */
+          var PALETTES = [
+            {n:'Aurora', c:['#00ffb0','#00c2ff','#6a5cff','#c04bff','#00ffd0','#2bff7a']},
+            {n:'Sunset', c:['#ff3d00','#ff8a00','#ffd000','#ff3d7f','#b100ff','#ff5a2e']},
+            {n:'Ocean',  c:['#00e5ff','#0077ff','#0033ff','#00b3ff','#00ffc8','#1a5cff']},
+            {n:'Neon',   c:['#ff00e6','#00f0ff','#7a00ff','#ff2a6d','#05ffa1','#ffe600']},
+            {n:'Forest', c:['#00ff6a','#7dff00','#00b36b','#c6ff00','#00ffa3','#2dd36f']},
+            {n:'Rainbow',c:['#ff0040','#ff9500','#ffee00','#00e676','#00b0ff','#b400ff']},
+            {n:'Fire',   c:['#ff2200','#ff6a00','#ffb300','#ff3300','#ff8c00','#ffd400']}
+          ];
+          function hex2rgb(h){ var n = parseInt(h.slice(1),16); return [((n>>16)&255)/255, ((n>>8)&255)/255, (n&255)/255]; }
+          function hsv(h,s,v){ h = ((h%1)+1)%1; var i = Math.floor(h*6), f = h*6-i, p = v*(1-s), q = v*(1-f*s), t = v*(1-(1-f)*s);
+            return [[v,t,p],[q,v,p],[p,v,t],[p,q,v],[t,p,v],[v,p,q]][i%6]; }
+          var PAL_RGB = PALETTES.map(function(p){ return p.c.map(hex2rgb); });
+
+          var SW = [['#ffffff','White'],['#ffcf9c','Warm white'],['#ffa94d','Amber'],['#ff3b30','Red'],['#ff4fa3','Pink'],['#9b5cff','Violet'],['#3d7bff','Blue'],['#18d8ff','Cyan'],['#2dff8a','Green']];
+          var NOTES = {
+            solid:'One steady color. White is the easiest on the eyes for a long movie.',
+            flow:'Colors drift slowly around the phone.',
+            breathe:'One color that slowly swells and fades. Good for winding down.',
+            scenes:'Colors change every few seconds, with dark moments, like the scenes of a movie.',
+            live:"Follows the colors at the edges of your phone's screen. Needs the Phone Glow app running on the phone.",
+            sound:'The tablet listens through its microphone and pulses with the movie. Nothing is recorded or sent anywhere.'
+          };
+
+          /* ---------- build dynamic controls ---------- */
+          var rowColor = $('rowColor');
+          SW.forEach(function(s){
+            var b = document.createElement('button'); b.type = 'button'; b.className = 'sw';
+            b.style.setProperty('--c', s[0]); b.dataset.hex = s[0]; b.setAttribute('aria-label', s[1]); b.title = s[1];
+            rowColor.appendChild(b);
+          });
+          var customWrap = document.createElement('label'); customWrap.className = 'sw custom'; customWrap.title = 'Custom color';
+          var customIn = document.createElement('input'); customIn.type = 'color'; customIn.id = 'custom'; customIn.setAttribute('aria-label','Custom color');
+          customWrap.appendChild(customIn); rowColor.appendChild(customWrap);
+
+          var rowPal = $('rowPal');
+          PALETTES.forEach(function(p,i){
+            var b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.dataset.i = i;
+            var sw = document.createElement('i'); sw.style.background = 'linear-gradient(90deg,' + p.c.slice(0,4).join(',') + ')';
+            b.appendChild(sw); b.appendChild(document.createTextNode(p.n)); rowPal.appendChild(b);
+          });
+          if(FRAMED || HAS_PG) $('soundChip').hidden = true;
+          if(HAS_PG){ $('liveChip').hidden = false; $('fs').hidden = true; $('awake').hidden = true; }
+
+          /* ---------- WebGL ---------- */
+          var cvs = $('gl');
+          var gl = cvs.getContext('webgl', {antialias:false, alpha:false, powerPreference:'low-power'}) || cvs.getContext('experimental-webgl');
+          var u = {}, dprC = 1, liveTex = null;
+          var LN = 24, liveBytes = new Uint8Array(LN*4*3), liveTgt = new Float32Array(LN*12), liveCur = new Float32Array(LN*12);
+          var liveAge = -1, liveMax = 0, blackFor = 0, toldBlack = false, lastB64 = '', wasLive = false, tabletIps = '';
+          var VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}';
+          var FS = [
+          '#ifdef GL_FRAGMENT_PRECISION_HIGH',
+          'precision highp float;',
+          '#else',
+          'precision mediump float;',
+          '#endif',
+          'uniform vec2 uRes;uniform vec2 uCenter;uniform vec2 uHalf;',
+          'uniform float uRad;uniform float uPxMm;uniform float uGlow;uniform float uBright;uniform float uInner;uniform float uGuide;',
+          'uniform vec3 uPh;uniform vec3 uCol[6];uniform sampler2D uTex;uniform float uLive;',
+          'vec3 liveCol(vec2 n){',
+          '  vec2 m=clamp(n,-1.0,1.0);',
+          '  float wT=pow(max(-m.y,0.0),8.0);float wB=pow(max(m.y,0.0),8.0);float wL=pow(max(-m.x,0.0),8.0);float wR=pow(max(m.x,0.0),8.0);',
+          '  float ux=m.x*0.5+0.5;float uy=m.y*0.5+0.5;',
+          '  vec3 c=texture2D(uTex,vec2(ux,0.125)).rgb*wT+texture2D(uTex,vec2(uy,0.375)).rgb*wR+texture2D(uTex,vec2(ux,0.625)).rgb*wB+texture2D(uTex,vec2(uy,0.875)).rgb*wL;',
+          '  return c/max(wT+wB+wL+wR,0.0001);}',
+          'float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}',
+          'vec3 pal(float v){',
+          '  float idx=fract(v)*6.0;vec3 c=vec3(0.0);',
+          '  for(int i=0;i<6;i++){float d=abs(idx-float(i));d=min(d,6.0-d);c+=uCol[i]*max(0.0,1.0-d);}',
+          '  return c;}',
+          'void main(){',
+          '  vec2 frag=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y);',
+          '  vec2 p=(frag-uCenter)/uPxMm;',
+          '  vec2 b=uHalf-vec2(uRad);',
+          '  vec2 q=abs(p)-b;',
+          '  float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-uRad;',
+          '  vec2 pc=clamp(p,-b,b);vec2 dir=p-pc;float l=length(dir);',
+          '  vec2 bp=pc+(l>0.001?dir/l:vec2(0.0,-1.0))*uRad;',
+          '  vec2 cp=d>0.0?bp:p;',
+          '  vec2 s=cp/70.0;',
+          '  float v=0.5+0.30*sin(s.x*2.2+uPh.x)+0.24*sin(s.y*3.4-uPh.y)+0.18*sin((s.x-s.y)*1.7+uPh.z);',
+          '  vec3 c=uLive>0.5?liveCol(cp/uHalf):pal(v);',
+          '  float x=max(d,0.0)/uGlow;',
+          '  float g=0.7*exp(-3.0*x*x)+0.3*exp(-4.0*x);',
+          '  float k=mix(uInner,1.0,smoothstep(-0.6,0.6,d));',
+          '  vec3 col=c*g*k*uBright;',
+          '  float ln=1.0-smoothstep(0.0,1.6/uPxMm,abs(d));',
+          '  col=mix(col,vec3(1.0),ln*uGuide*0.92);',
+          '  col+=(hash(gl_FragCoord.xy)-0.5)/255.0;',
+          '  gl_FragColor=vec4(col,1.0);}'
+          ].join('\n');
+
+          function initGL(){
+            function sh(t,src){ var s = gl.createShader(t); gl.shaderSource(s,src); gl.compileShader(s);
+              if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+            var pr = gl.createProgram();
+            gl.attachShader(pr, sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER,FS));
+            gl.linkProgram(pr);
+            if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+            gl.useProgram(pr);
+            var buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+            gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+            var loc = gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+            ['uRes','uCenter','uHalf','uRad','uPxMm','uGlow','uBright','uInner','uGuide','uPh','uCol','uTex','uLive'].forEach(function(n){ u[n] = gl.getUniformLocation(pr,n); });
+            liveTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, liveTex);
+            gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,LN,4,0,gl.RGB,gl.UNSIGNED_BYTE,liveBytes);
+            gl.uniform1i(u.uTex,0);
+          }
+          var glOK = false;
+          if(gl){ try{ initGL(); glOK = true; }catch(e){ glOK = false; } }
+          if(!glOK){ $('nogl').hidden = false; }
+
+          function resize(){
+            dprC = Math.min(window.devicePixelRatio || 1, 1.5);
+            cvs.width = Math.max(2, Math.round(innerWidth*dprC)); cvs.height = Math.max(2, Math.round(innerHeight*dprC));
+            if(glOK) gl.viewport(0,0,cvs.width,cvs.height);
+            layoutLabel();
+          }
+
+          /* ---------- geometry (everything physical is in millimetres) ---------- */
+          var RAD = 10; // outer corner radius of the phone, mm
+          function geom(){
+            var vw = innerWidth, vh = innerHeight;
+            var sd = Math.hypot(screen.width || vw, screen.height || vh);
+            var ppm = (sd/(S.diag*25.4))*S.fit;               // CSS px per mm
+            var L = Math.max(S.pw,S.ph), Sh = Math.min(S.pw,S.ph);
+            var wmm = S.orient === 'land' ? L : Sh, hmm = S.orient === 'land' ? Sh : L;
+            var cx = vw/2 + S.offX*ppm;
+            var bottom = vh - S.lift*ppm;                     // phone's bottom edge, lift mm above the screen's bottom edge
+            var cy = bottom - hmm*ppm/2;
+            return {vw:vw,vh:vh,ppm:ppm,wmm:wmm,hmm:hmm,cx:cx,cy:cy,w:wmm*ppm,h:hmm*ppm,rad:Math.min(RAD, Math.min(wmm,hmm)/2 - 1)};
+          }
+
+          /* ---------- light state ---------- */
+          var cur = [], tgt = [];
+          for(var i0=0;i0<6;i0++){ cur.push([0,0,0]); tgt.push([1,1,1]); }
+          var colArr = new Float32Array(18);
+          var curBright = 0, T = 0, breathPh = 0, lastMode = '';
+          var sceneLeft = 0, sceneBr = 1, sceneBrCur = 1;
+          var level = 0, peak = 0.06;
+          var dark = false, sleepAt = 0, FADE = 25000;
+
+          function setAll(rgb){ for(var i=0;i<6;i++) tgt[i] = rgb; }
+          function setPal(k){ for(var i=0;i<6;i++) tgt[i] = PAL_RGB[k][i]; }
+          function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+          function newScene(){
+            var r = Math.random(), h1;
+            if(r < 0.25) h1 = 0.02 + Math.random()*0.08;
+            else if(r < 0.5) h1 = 0.52 + Math.random()*0.12;
+            else h1 = Math.random();
+            var h2 = h1 + pick([0.06,0.5,0.33,-0.08,0.16]), h3 = h1 + pick([-0.06,0.17,-0.33,0.5]);
+            var sat = 0.55 + Math.random()*0.45, val = 0.75 + Math.random()*0.25;
+            var hs = [h1,h2,h1+0.02,h3,h2-0.03,h3+0.03];
+            for(var i=0;i<6;i++) tgt[i] = hsv(hs[i], clamp(sat+(Math.random()-0.5)*0.2,0.3,1), clamp(val+(Math.random()-0.5)*0.2,0.5,1));
+            sceneBr = Math.random() < 0.18 ? 0.3 + Math.random()*0.25 : 0.75 + Math.random()*0.25;
+            sceneLeft = (3.5 + Math.random()*7) / (0.45 + S.speed*1.1);
+          }
+
+          /* ---------- microphone (only when the page is not inside another page) ---------- */
+          var actx = null, analyser = null, fbuf = null, micStream = null;
+          function stopMic(){
+            try{ if(micStream) micStream.getTracks().forEach(function(t){ t.stop(); }); if(actx) actx.close(); }catch(e){}
+            micStream = null; actx = null; analyser = null; fbuf = null; level = 0;
+          }
+          function startMic(){
+            if(analyser) return Promise.resolve(true);
+            if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
+            return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(function(st){
+              micStream = st;
+              var AC = window.AudioContext || window.webkitAudioContext; actx = new AC();
+              var src = actx.createMediaStreamSource(st);
+              analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.5;
+              src.connect(analyser); fbuf = new Uint8Array(analyser.frequencyBinCount);
+              if(actx.state === 'suspended') actx.resume();
+              return true;
+            }).catch(function(){ stopMic(); return false; });
+          }
+          document.addEventListener('pointerdown', function(){ if(actx && actx.state === 'suspended') actx.resume(); }, {passive:true});
+
+          /* ---------- live colors from the phone (Android app bridge) ---------- */
+          function boost(r,g,b){
+            var mx = Math.max(r,g,b), mn = Math.min(r,g,b), d = mx - mn;
+            if(mx <= 0.002) return [0,0,0];
+            var sat = Math.min(1, (d/mx)*1.35), v = Math.pow(mx, 0.8);
+            var h = function(c){ return d > 0 ? (c - mn)/d : 1; };
+            return [v*(1 - sat + sat*h(r)), v*(1 - sat + sat*h(g)), v*(1 - sat + sat*h(b))];
+          }
+          function decodeLive(s){
+            var bin; try{ bin = atob(s); }catch(e){ return; }
+            if(bin.length < 4 + LN*12 || bin.charCodeAt(0) !== 80 || bin.charCodeAt(1) !== 1 || bin.charCodeAt(3) !== LN) return;
+            var mx = 0;
+            for(var j=0;j<LN*4;j++){
+              var r = bin.charCodeAt(4+j*3)/255, g = bin.charCodeAt(5+j*3)/255, b = bin.charCodeAt(6+j*3)/255;
+              mx = Math.max(mx, r, g, b);
+              var c = boost(r,g,b); liveTgt[j*3] = c[0]; liveTgt[j*3+1] = c[1]; liveTgt[j*3+2] = c[2];
+            }
+            liveMax = mx;
+          }
+          function pollLive(dt){
+            var s = '', age = -1;
+            try{ s = PG.latest(); age = PG.age(); }catch(e){}
+            liveAge = age;
+            if(s && s !== lastB64){ lastB64 = s; decodeLive(s); }
+            var alive = age >= 0 && age < 2500;
+            if(!alive) for(var i=0;i<liveTgt.length;i++) liveTgt[i] = 0;
+            var k = 1 - Math.exp(-dt*12);
+            for(var q=0;q<liveCur.length;q++){ liveCur[q] += (liveTgt[q] - liveCur[q])*k; liveBytes[q] = Math.max(0, Math.min(255, Math.round(liveCur[q]*255))); }
+            if(alive && liveMax < 0.03){ blackFor += dt; } else { blackFor = 0; if(liveMax > 0.1) toldBlack = false; }
+            if(blackFor > 8 && !toldBlack){ toldBlack = true; toast("The phone's screen looks black. Netflix, Prime Video and Hotstar block screen capture, so use Flow or Scenes for those."); }
+          }
+          function liveStatus(){
+            if(!HAS_PG) return;
+            var live = (S.mode === 'live'), alive = liveAge >= 0 && liveAge < 2500;
+            if(tabletIps === '' ){ try{ tabletIps = PG.ips() || ' '; }catch(e){ tabletIps = ' '; } }
+            var ips = tabletIps.trim();
+            var waiting = 'Waiting for the phone. On the phone, open Phone Glow and tap "I\'m the PHONE".' + (ips ? ' Tablet address: ' + ips : '');
+            var info = $('liveInfo'); info.hidden = !live;
+            info.textContent = live ? (alive ? 'Phone connected. Colors are live.' : waiting) : '';
+            var pill = $('pill');
+            pill.hidden = !(live && !alive && !panelOpen);
+            pill.textContent = 'Waiting for the phone' + (ips ? ' · tablet address ' + ips : '');
+            if(live && alive && !wasLive){ toast('Phone connected.'); }
+            wasLive = live && alive;
+          }
+          setInterval(liveStatus, 500);
+
+          /* ---------- per-frame update and draw ---------- */
+          function update(dt){
+            var spd = 0.15 + S.speed*1.85, motion = 0, bMul = 1, rate = 7;
+            if(S.mode !== lastMode){ if(S.mode === 'scenes') sceneLeft = 0; lastMode = S.mode; }
+            switch(S.mode){
+              case 'live': setAll([1,1,1]); pollLive(dt); break;
+              case 'solid': setAll(hex2rgb(S.color)); break;
+              case 'breathe':
+                setAll(hex2rgb(S.color));
+                breathPh += dt*(0.06 + 0.22*S.speed)*TAU;
+                bMul = 0.2 + 0.8*(0.5 + 0.5*Math.sin(breathPh));
+                break;
+              case 'flow': setPal(S.pal); motion = spd; break;
+              case 'scenes':
+                sceneLeft -= dt; if(sceneLeft <= 0) newScene();
+                sceneBrCur += (sceneBr - sceneBrCur)*(1 - Math.exp(-dt/1.1));
+                motion = spd*0.5; rate = 0.9; bMul = sceneBrCur;
+                break;
+              case 'sound':
+                setPal(S.pal);
+                if(analyser){
+                  analyser.getByteFrequencyData(fbuf);
+                  var b = 0, m = 0, i;
+                  for(i=1;i<=5;i++) b += fbuf[i]; b /= 5*255;
+                  for(i=6;i<=60;i++) m += fbuf[i]; m /= 55*255;
+                  var raw = Math.max(b, m*1.6);
+                  peak = Math.max(raw, peak*Math.pow(0.5, dt/8), 0.06);
+                  var nrm = Math.min(1, raw/peak);
+                  level += (nrm - level)*(1 - Math.exp(-dt*(nrm > level ? 25 : 5)));
+                } else level *= Math.exp(-dt*2);
+                bMul = 0.28 + 0.85*level; motion = spd*(0.6 + 2.5*level);
+                break;
+            }
+            var k = 1 - Math.exp(-dt*rate);
+            for(var j=0;j<6;j++) for(var c=0;c<3;c++){ cur[j][c] += (tgt[j][c] - cur[j][c])*k; colArr[j*3+c] = cur[j][c]; }
+            T += dt*motion;
+
+            var sleepF = 1;
+            if(sleepAt){ var left = sleepAt - Date.now(); sleepF = left <= 0 ? 0 : Math.min(1, left/FADE); }
+            var target = S.bright*bMul*sleepF;
+            curBright += (target - curBright)*(1 - Math.exp(-dt*8));
+            if(sleepAt && sleepF === 0 && curBright < 0.004){ dark = true; }
+          }
+          var panelOpen = false, lastPoke = 0;
+          function draw(){
+            if(!glOK) return;
+            if(dark){ gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); return; }
+            var g = geom();
+            gl.uniform2f(u.uRes, cvs.width, cvs.height);
+            gl.uniform2f(u.uCenter, g.cx*dprC, g.cy*dprC);
+            gl.uniform2f(u.uHalf, g.wmm/2, g.hmm/2);
+            gl.uniform1f(u.uRad, g.rad);
+            gl.uniform1f(u.uPxMm, g.ppm*dprC);
+            gl.uniform1f(u.uGlow, S.glow);
+            gl.uniform3f(u.uPh, (T*0.45)%TAU, ((T*0.37)%TAU) - 1.3, ((T*0.23)%TAU) + 2.1);
+            gl.uniform1f(u.uBright, curBright);
+            gl.uniform1f(u.uInner, 0.22);
+            gl.uniform1f(u.uGuide, (panelOpen && S.guide) ? 1 : 0);
+            gl.uniform3fv(u.uCol, colArr);
+            var isLive = (S.mode === 'live');
+            gl.uniform1f(u.uLive, isLive ? 1 : 0);
+            if(isLive){ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, liveTex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,LN,4,0,gl.RGB,gl.UNSIGNED_BYTE,liveBytes); }
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+          }
+          var last = performance.now();
+          function frame(now){
+            requestAnimationFrame(frame);
+            var dt = (now - last)/1000;
+            if(dt < (S.mode === 'sound' ? 0.014 : 0.028)) return;
+            last = now; dt = Math.min(dt, 0.1);
+            if(panelOpen && now - lastPoke > 30000) setPanel(false);
+            if(!dark) update(dt);
+            draw();
+          }
+
+          /* ---------- panel and labels ---------- */
+          var panel = $('panel'), label = $('label');
+          function layoutLabel(){
+            var g = geom();
+            label.style.left = g.cx + 'px'; label.style.top = g.cy + 'px';
+            var isDef = Math.abs(S.pw - DEF.pw) < 0.05 && Math.abs(S.ph - DEF.ph) < 0.05;
+            $('labName').textContent = isDef ? 'Motorola Edge 60 Fusion' : 'Custom phone size';
+            $('labDim').textContent = Math.max(S.pw,S.ph).toFixed(1) + ' × ' + Math.min(S.pw,S.ph).toFixed(1) + ' mm · drag to move';
+          }
+          var toldTap = false;
+          function setPanel(open){
+            panelOpen = open; panel.hidden = !open; label.hidden = !(open && S.guide);
+            if(open) lastPoke = performance.now();
+            else if(!toldTap){ toldTap = true; toast('Tap the screen any time to open the controls.'); }
+          }
+          function poke(){ lastPoke = performance.now(); }
+          var toastT = 0;
+          function toast(msg){ var t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(function(){ t.classList.remove('on'); }, 3400); }
+          function showTab(name){
+            ['light','fit','more'].forEach(function(n){ $('p-'+n).hidden = (n !== name); $('t-'+n).setAttribute('aria-selected', n === name ? 'true' : 'false'); });
+            poke();
+          }
+          ['light','fit','more'].forEach(function(n){ $('t-'+n).addEventListener('click', function(){ showTab(n); }); });
+          $('done').addEventListener('click', function(){ setPanel(false); keepAwake(); });
+          ['pointerdown','input','keydown','scroll'].forEach(function(ev){ panel.addEventListener(ev, poke, {passive:true}); });
+
+          /* ---------- sync UI from state ---------- */
+          function fmtMm(v){ v = Math.round(v); return (v > 0 ? '+' : '') + v + ' mm'; }
+          function accentColor(){
+            if(S.mode === 'solid' || S.mode === 'breathe') return S.color;
+            if(S.mode === 'flow' || S.mode === 'sound') return PALETTES[S.pal].c[0];
+            return '#ffffff';
+          }
+          function syncAll(){
+            document.querySelectorAll('#modes .chip').forEach(function(b){ b.setAttribute('aria-pressed', b.dataset.mode === S.mode ? 'true' : 'false'); });
+            $('modeNote').textContent = NOTES[S.mode];
+            $('rowColor').hidden = !(S.mode === 'solid' || S.mode === 'breathe');
+            $('rowPal').hidden = !(S.mode === 'flow' || S.mode === 'sound');
+            $('rowSpeed').hidden = (S.mode === 'solid' || S.mode === 'live');
+            var matched = false;
+            document.querySelectorAll('#rowColor button.sw').forEach(function(b){
+              var on = b.dataset.hex.toLowerCase() === S.color.toLowerCase(); if(on) matched = true;
+              b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            customWrap.setAttribute('aria-pressed', matched ? 'false' : 'true'); customIn.value = S.color;
+            customWrap.style.outline = matched ? '' : '2px solid var(--ink)'; customWrap.style.outlineOffset = matched ? '' : '3px';
+            document.querySelectorAll('#rowPal .chip').forEach(function(b){ b.setAttribute('aria-pressed', +b.dataset.i === S.pal ? 'true' : 'false'); });
+            $('bright').value = Math.round(S.bright*100); $('o-bright').textContent = Math.round(S.bright*100) + '%';
+            $('glow').value = Math.round(S.glow); $('o-glow').textContent = Math.round(S.glow) + ' mm';
+            $('speed').value = Math.round(S.speed*100); $('o-speed').textContent = Math.round(S.speed*100) + '%';
+            $('fit').value = Math.round(S.fit*100); $('o-fit').textContent = Math.round(S.fit*100) + '%';
+            $('offX').value = Math.round(S.offX); $('o-offX').textContent = fmtMm(S.offX);
+            $('lift').value = Math.round(S.lift); $('o-lift').textContent = fmtMm(S.lift);
+            if(document.activeElement !== $('diag')) $('diag').value = S.diag;
+            if(document.activeElement !== $('pw')) $('pw').value = S.pw;
+            if(document.activeElement !== $('ph')) $('ph').value = S.ph;
+            $('guide').checked = S.guide;
+            document.querySelectorAll('#orient .chip').forEach(function(b){ b.setAttribute('aria-pressed', b.dataset.o === S.orient ? 'true' : 'false'); });
+            document.documentElement.style.setProperty('--accent', accentColor());
+            label.hidden = !(panelOpen && S.guide);
+            layoutLabel();
+          }
+
+          /* ---------- controls ---------- */
+          $('modes').addEventListener('click', function(e){
+            var b = e.target.closest('.chip'); if(!b) return;
+            setMode(b.dataset.mode);
+          });
+          function setMode(m){
+            if(m === 'sound'){
+              startMic().then(function(ok){
+                if(!ok){ toast('The microphone is blocked. Allow it for this page, or pick another mode.'); return; }
+                S.mode = 'sound'; syncAll(); save();
+              });
+              return;
+            }
+            if(S.mode === 'sound') stopMic();
+            S.mode = m; syncAll(); save();
+          }
+          rowColor.addEventListener('click', function(e){
+            var b = e.target.closest('button.sw'); if(!b) return;
+            S.color = b.dataset.hex; syncAll(); save();
+          });
+          customIn.addEventListener('input', function(){ S.color = customIn.value; syncAll(); save(); });
+          rowPal.addEventListener('click', function(e){
+            var b = e.target.closest('.chip'); if(!b) return;
+            S.pal = +b.dataset.i; syncAll(); save();
+          });
+          var SL = {bright:['bright',100],glow:['glow',1],speed:['speed',100],fit:['fit',100],offX:['offX',1],lift:['lift',1]};
+          Object.keys(SL).forEach(function(id){
+            $(id).addEventListener('input', function(e){ S[SL[id][0]] = (+e.target.value)/SL[id][1]; syncAll(); save(); });
+          });
+          function numField(id, key, min, max){
+            $(id).addEventListener('input', function(e){
+              var v = parseFloat(e.target.value);
+              if(isFinite(v) && v >= min && v <= max){ S[key] = v; document.documentElement.style.setProperty('--accent', accentColor()); layoutLabel(); save(); }
+            });
+            $(id).addEventListener('change', function(){ sanitize(); syncAll(); save(); });
+          }
+          numField('diag','diag',4,24); numField('pw','pw',50,260); numField('ph','ph',30,140);
+          $('orient').addEventListener('click', function(e){ var b = e.target.closest('.chip'); if(!b) return; S.orient = b.dataset.o; syncAll(); save(); });
+          $('guide').addEventListener('change', function(e){ S.guide = e.target.checked; syncAll(); save(); });
+          $('resetPos').addEventListener('click', function(){ S.offX = DEF.offX; S.lift = DEF.lift; S.fit = 1; syncAll(); save(); });
+          $('presetFusion').addEventListener('click', function(){ S.pw = DEF.pw; S.ph = DEF.ph; syncAll(); save(); toast('Phone size set to Motorola Edge 60 Fusion.'); });
+
+          /* sleep timer */
+          var sleepChoice = 0;
+          function setSleep(min){ sleepChoice = min; sleepAt = min ? Date.now() + min*60000 : 0; dark = false; syncSleep(); }
+          function syncSleep(){
+            var min = sleepAt ? Math.max(0, Math.ceil((sleepAt - Date.now())/60000)) : 0;
+            document.querySelectorAll('#sleep .chip').forEach(function(b){ b.setAttribute('aria-pressed', +b.dataset.min === sleepChoice ? 'true' : 'false'); });
+            $('sleepNote').textContent = sleepAt ? (min > 0 ? 'The light fades out in about ' + min + ' min.' : 'Fading out now.') : 'The light fades out slowly when the timer ends.';
+          }
+          $('sleep').addEventListener('click', function(e){
+            var b = e.target.closest('.chip'); if(!b) return;
+            setSleep(+b.dataset.min);
+          });
+          setInterval(function(){ if(sleepAt) syncSleep(); }, 15000);
+          function wake(){ setSleep(0); toast('Light is back on.'); }
+
+          /* full screen and wake lock */
+          function inFs(){ return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+          $('fs').addEventListener('click', function(){
+            try{
+              var el = document.documentElement, p;
+              if(inFs()){ p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+              else { p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
+              if(p && p.catch) p.catch(fsBlocked);
+            }catch(e){ fsBlocked(); }
+          });
+          function fsBlocked(){ toast('Full screen is blocked here. In Chrome\'s menu, choose Add to Home screen, then open it from there.'); }
+          function syncFs(){ $('fs').textContent = inFs() ? 'Exit full screen' : 'Full screen'; }
+          document.addEventListener('fullscreenchange', syncFs); document.addEventListener('webkitfullscreenchange', syncFs);
+
+          var wl = null;
+          function syncAwake(){
+            if(HAS_PG) return;
+            $('awake').textContent = wl ? 'The screen will stay on while this page is open.' : 'Keeping the screen on is not available here. Set the tablet\'s screen timeout to its longest setting.';
+          }
+          function keepAwake(){
+            if(HAS_PG) return;
+            try{
+              if(!wl && navigator.wakeLock && navigator.wakeLock.request){
+                navigator.wakeLock.request('screen').then(function(l){
+                  wl = l; l.addEventListener('release', function(){ wl = null; syncAwake(); }); syncAwake();
+                }).catch(function(){ wl = null; syncAwake(); });
+              }
+            }catch(e){ wl = null; }
+            syncAwake();
+          }
+          document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible') keepAwake(); });
+
+          /* reset (two taps, no dialogs) */
+          var resetArm = 0;
+          $('reset').addEventListener('click', function(){
+            var b = $('reset');
+            if(!resetArm){ resetArm = 1; b.textContent = 'Tap again to reset'; setTimeout(function(){ resetArm = 0; b.textContent = 'Reset everything'; }, 3000); return; }
+            resetArm = 0; b.textContent = 'Reset everything';
+            stopMic(); S = Object.assign({}, DEF); setSleep(0); syncAll(); save(); toast('Everything is back to the defaults.');
+          });
+
+          /* ---------- touch on the light: tap toggles the panel, drag moves the outline ---------- */
+          var drag = null;
+          cvs.addEventListener('pointerdown', function(e){
+            if(dark){ wake(); drag = null; return; }
+            if(sleepAt && sleepAt - Date.now() < FADE){ setSleep(0); toast('Sleep timer cancelled.'); }
+            var g = geom();
+            var inside = panelOpen && S.guide && Math.abs(e.clientX - g.cx) <= g.w/2 + 24 && Math.abs(e.clientY - g.cy) <= g.h/2 + 24;
+            drag = {id:e.pointerId, x:e.clientX, y:e.clientY, ox:S.offX, ol:S.lift, moved:false, inside:inside, t:performance.now()};
+            try{ cvs.setPointerCapture(e.pointerId); }catch(err){}
+          });
+          cvs.addEventListener('pointermove', function(e){
+            if(!drag || e.pointerId !== drag.id) return;
+            var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+            if(!drag.moved && Math.hypot(dx,dy) > 8) drag.moved = true;
+            if(drag.inside && drag.moved){
+              var g = geom();
+              S.offX = clamp(drag.ox + dx/g.ppm, -100, 100); S.lift = clamp(drag.ol - dy/g.ppm, -60, 140);
+              poke(); syncAll();
+            }
+          });
+          cvs.addEventListener('pointerup', function(){
+            if(!drag) return; var d = drag; drag = null;
+            if(!d.moved && performance.now() - d.t < 600) setPanel(!panelOpen);
+            save();
+          });
+          cvs.addEventListener('pointercancel', function(){ drag = null; });
+          document.addEventListener('keydown', function(e){
+            if(e.key === 'Escape' && panelOpen){ setPanel(false); }
+            else if((e.key === ' ' || e.key === 'Enter') && document.activeElement === document.body){ e.preventDefault(); setPanel(!panelOpen); }
+          });
+          window.addEventListener('resize', resize);
+
+          /* ---------- start ---------- */
+          resize(); syncAll(); syncSleep(); syncFs(); syncAwake();
+          showTab(firstRun ? 'fit' : 'light');
+          setPanel(firstRun);
+          if(!firstRun) toast('Tap the screen any time to open the controls.');
+          toldTap = true;
+          keepAwake();
+          if(wantSoundOnLoad && !FRAMED){ startMic().then(function(ok){ if(ok){ S.mode = 'sound'; syncAll(); } }); }
+          requestAnimationFrame(frame);
+          })();
+          </script>
+          </body>
+          </html>
+          PG_EOF_9c1d7e
+
+      - name: Install the Android build parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build the app
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Name the app file
+        run: cp app/build/outputs/apk/debug/app-debug.apk PhoneGlow.apk
+
+      - name: Keep a copy in the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhoneGlow-apk
+          path: PhoneGlow.apk
+
+      - name: Publish the app on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${GITHUB_RUN_NUMBER}" PhoneGlow.apk --title "Phone Glow build ${GITHUB_RUN_NUMBER}" --notes "Tap PhoneGlow.apk below to download it, then open it to install." --latest
